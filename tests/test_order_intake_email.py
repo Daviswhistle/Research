@@ -104,3 +104,30 @@ def test_repeated_equivalent_currency_keeps_original_header():
     )
     assert not exceptions
     assert order["currency"] == "usd"
+
+
+def test_invalid_eml_charset_bytes_do_not_change_customer_id(tmp_path):
+    path = tmp_path / "order.eml"
+    clean = (FIXTURES / "email_clean.eml").read_bytes()
+    path.write_bytes(clean.replace(b"CUST-42", b"CUST-\xff42"))
+    result = intake_email(path, CATALOG)
+    assert result["status"] == "needs_review"
+    assert "unreadable_email" in {item["code"] for item in result["exceptions"]}
+    assert result["customer_id"] is None
+    assert not result["normalized_lines"]
+
+
+def test_valid_utf8_customer_id_is_preserved(tmp_path):
+    path = tmp_path / "order.eml"
+    clean = (FIXTURES / "email_clean.eml").read_text(encoding="utf-8")
+    path.write_text(clean.replace("CUST-42", "고객-42"), encoding="utf-8")
+    result = intake_email(path, CATALOG)
+    assert result["status"] == "ready_for_draft"
+    assert result["customer_id"] == "고객-42"
+
+
+def test_missing_email_is_quarantined(tmp_path):
+    result = intake_email(tmp_path / "missing.eml", CATALOG)
+    assert result["status"] == "needs_review"
+    assert "unreadable_email" in {item["code"] for item in result["exceptions"]}
+    assert not result["normalized_lines"]

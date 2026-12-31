@@ -57,7 +57,11 @@ def extract_text_body(path: str | Path) -> tuple[str | None, str | None]:
     attachments, and quoted replies are not parsed — they quarantine.
     """
 
-    raw = Path(path).read_bytes()
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        return None, "unreadable_email"
+
     if Path(path).suffix.lower() != ".eml":
         try:
             return raw.decode("utf-8"), None
@@ -73,7 +77,7 @@ def extract_text_body(path: str | Path) -> tuple[str | None, str | None]:
     if part is None:
         return None, "no_text_body"
     try:
-        content = part.get_content()
+        content = part.get_content(errors="strict")
     except Exception:
         return None, "unreadable_email"
     return (content if isinstance(content, str) else str(content)), None
