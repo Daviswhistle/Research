@@ -1,4 +1,7 @@
+from email.message import EmailMessage
 from pathlib import Path
+
+import pytest
 
 from opportunity_scanner.order_intake_email import intake_email, parse_email_order
 
@@ -62,3 +65,42 @@ def test_html_only_email_quarantines():
         path.unlink(missing_ok=True)
     assert result["status"] == "needs_review"
     assert {item["code"] for item in result["exceptions"]} >= {"no_text_body"}
+
+
+def test_attachment_is_not_an_email_body(tmp_path):
+    message = EmailMessage()
+    message.add_attachment(
+        (FIXTURES / "email_clean.txt").read_text(encoding="utf-8"),
+        subtype="plain",
+        filename="order.txt",
+    )
+    path = tmp_path / "attachment.eml"
+    path.write_bytes(message.as_bytes())
+    result = intake_email(path, CATALOG)
+    assert result["status"] == "needs_review"
+    assert "no_text_body" in {item["code"] for item in result["exceptions"]}
+    assert result["normalized_lines"] == []
+
+
+@pytest.mark.parametrize(
+    "extra, code",
+    [
+        ("Thanks, please expedite", "unparseable_line"),
+        ("Currency: EUR", "conflicting_header"),
+    ],
+)
+def test_ambiguous_order_text_is_quarantined(tmp_path, extra, code):
+    path = tmp_path / "order.txt"
+    clean = (FIXTURES / "email_clean.txt").read_text(encoding="utf-8")
+    path.write_text(f"{clean}\n{extra}\n", encoding="utf-8")
+    result = intake_email(path, CATALOG)
+    assert result["status"] == "needs_review"
+    assert [item["code"] for item in result["exceptions"]] == [code]
+
+
+def test_repeated_equivalent_currency_keeps_original_header():
+    order, exceptions = parse_email_order(
+        "PO: PO-9\nCustomer: C\nCurrency: usd\nCurrency: USD\nSKU-A x 1 @ 12.50\n"
+    )
+    assert not exceptions
+    assert order["currency"] == "usd"

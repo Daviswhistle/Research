@@ -96,6 +96,8 @@ module (`PO:`/`Customer:`/`Currency:` headers, `SKU x QTY @ PRICE` lines).
 - Pure pleasantries (greetings, thanks) are ignored. Everything else that is
   not a header or an item line is an `unparseable_line` exception — including
   instructions the system cannot fulfill ("expedite", "call me").
+- Only a non-attachment text/plain body is eligible. Conflicting values for
+  a repeated header force review. Currency codes are case insensitive.
 - Any parse exception forces `needs_review`, even if the parsed lines would
   otherwise validate. HTML-only mail and unreadable files quarantine the same way.
 - The email subject is intentionally ignored in v0; the PO must be in the body.

@@ -38,8 +38,9 @@ _ITEM_PATTERN = re.compile(r"^\s*(\S+)\s+[xX×]\s*(\d+)\s*@\s*(\d+(?:\.\d+)?)\s*
 # is not a header or an item line quarantines: the parser never guesses, and
 # instructions it cannot fulfill (e.g. "expedite") must surface in review.
 _PLEASANTRY_PATTERN = re.compile(
-    r"^\s*(?:hi|hello|hey|dear|thanks|thank you|regards|best regards|"
-    r"kind regards|sincerely|cheers|best)\b[^:\d]*$",
+    r"^\s*(?:(?:hi|hello|hey|dear)(?:\s+(?:team|all|everyone|there))?|"
+    r"thanks|thank you|regards|best regards|kind regards|sincerely|cheers|best)"
+    r"[.,!\s]*$",
     re.IGNORECASE,
 )
 
@@ -68,19 +69,11 @@ def extract_text_body(path: str | Path) -> tuple[str | None, str | None]:
     except Exception:
         return None, "unreadable_email"
 
-    if message.is_multipart():
-        for part in message.walk():
-            if part.get_content_type() == "text/plain":
-                try:
-                    return str(part.get_content()), None
-                except Exception:
-                    return None, "unreadable_email"
-        return None, "no_text_body"
-
-    if message.get_content_type() != "text/plain":
+    part = message.get_body(preferencelist=("plain",))
+    if part is None:
         return None, "no_text_body"
     try:
-        content = message.get_content()
+        content = part.get_content()
     except Exception:
         return None, "unreadable_email"
     return (content if isinstance(content, str) else str(content)), None
@@ -100,7 +93,17 @@ def parse_email_order(body: str) -> tuple[dict[str, Any], list[ExceptionItem]]:
         for key, pattern in _HEADER_PATTERNS.items():
             match = pattern.match(raw_line)
             if match:
-                headers.setdefault(key, match.group(1).strip())
+                value = match.group(1).strip()
+                previous = headers.setdefault(key, value)
+                if key == "currency":
+                    previous, value = previous.upper(), value.upper()
+                if previous != value:
+                    exceptions.append(
+                        ExceptionItem(
+                            "conflicting_header",
+                            f"Line {lineno} conflicts with an earlier {key} header.",
+                        )
+                    )
                 break
         else:
             match = _ITEM_PATTERN.match(raw_line)
